@@ -27,11 +27,22 @@
 
 ## specs
 
+- [remove-notifications](specs/remove-notifications.md) — 移除系统通知、权限申请与通知专用后台探测，保留页面内提示
+
+- [polling-reliability](specs/polling-reliability.md) — 移除 WebSocket 推送，补齐心跳通知权限、黑名单业务错误和旧数据警告
+
+- [force-exit-confirm](specs/force-exit-confirm.md) — 手动平仓取消交易对输入，仅保留弹窗确认
+
 - [review-remediation](specs/review-remediation.md) — 数据边界和状态修复、交易虚拟表格、日期缓存及区域组件拆分
 
 - [test-stability](specs/test-stability.md) — 市场弹层测试等待布局稳定、K 线浮点尾差与 Vuetify／路由警告清理
 
 ### 数据、后端与运行可靠性
+
+- [candle-warning-selection](specs/candle-warning-selection.md) — 切换图表时清除上一张图的行情提示
+
+- [audit-data-fixes](specs/audit-data-fixes.md) — 最近平仓排序、无效行情、迟到请求与无用接口清理
+- [long-running-test](specs/long-running-test.md) — 模拟轮询与真实后端只读长跑的步骤和通过条件
 
 - [refresh-readiness](specs/refresh-readiness.md) — 核心就绪、独立健康检查与按资源组去重，连接不等待可选数据
 - [independent-refresh](specs/independent-refresh.md) — 全量与轮询各组独立刷新，慢心跳不阻塞其他数据
@@ -95,6 +106,10 @@
 - [project-layout](specs/project-layout.md) — 目录职责、文档索引和临时产物清理
 
 ## archive
+
+- [remove-notifications-verification](archive/remove-notifications-verification.md) — 系统通知、权限申请和后台探测移除验证
+
+- [polling-reliability-verification](archive/polling-reliability-verification.md) — 推送移除、心跳通知权限、业务错误与旧数据提示的验证结果
 
 - [md3-five-destinations-verification](archive/md3-five-destinations-verification.md) — 2026-11-08 五项底栏、K 线键盘、净值计算及全量回归
 

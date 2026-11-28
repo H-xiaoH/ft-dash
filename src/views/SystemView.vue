@@ -23,7 +23,7 @@ function meterColor(value: number | null): string {
   return 'success'
 }
 
-// Same threshold that triggers the alert notification.
+// The page warning uses the shared heartbeat timeout threshold.
 const heartbeatLate = computed(() => (bot.heartbeatAgeMs ?? 0) > HEARTBEAT_STALE_MS)
 /** Process uptime; `bot_start` is the first ever start, which operators do not want here. */
 const uptime = computed(() =>

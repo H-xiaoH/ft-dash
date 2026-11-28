@@ -273,7 +273,7 @@ export interface WhitelistResponse {
 export interface BlacklistResponse {
   blacklist: string[]
   length?: number
-  errors?: Record<string, string>
+  errors?: Record<string, { error_msg: string }>
 }
 
 export interface Lock {
@@ -339,11 +339,6 @@ export interface ForceExitPayload {
   price?: number
 }
 
-export interface AccessToken {
-  access_token: string
-  refresh_token?: string
-}
-
 export type WsEventType =
   | 'status'
   | 'warning'
@@ -362,11 +357,6 @@ export type WsEventType =
   | 'whitelist'
   | 'analyzed_df'
   | 'new_candle'
-
-export interface WsMessage {
-  type: WsEventType | string
-  data?: Record<string, unknown>
-}
 
 export interface HistoricBalanceResponse {
   columns: string[]

@@ -26,14 +26,12 @@ import type {
   TradesResponse,
   WhitelistResponse,
 } from '@/lib/types'
-import { parseTimestamp } from '@/lib/format'
 
 export type ConnectionState = 'idle' | 'connecting' | 'online' | 'unauthorized' | 'unreachable'
 
 export const HEARTBEAT_STALE_MS = 30_000
 export const POLL_INTERVAL_SECONDS = 1
 const TRADES_PAGE_SIZE = 300
-const BACKGROUND_HEALTH_INTERVAL_MS = 10_000
 
 export type ResourceName =
   'core' | 'trades' | 'analytics' | 'market' | 'system' | 'health' | 'historicBalance' | 'candles'
@@ -101,8 +99,6 @@ export interface BotSessionOptions {
   clientFactory?: (credentials: Credentials) => FreqtradeApiClient
   snapshot?: BotSessionSnapshot
   pollIntervalSeconds?: number
-  backgroundCheckEnabled?: () => boolean
-  onHeartbeatAlert?: (ageMs: number) => void
 }
 
 interface RequestRun {
@@ -256,40 +252,23 @@ export class BotSessionController {
   >()
   private activeRefreshToken: number | null = null
   private nextRefreshToken = 0
+  private nextCandleRequest = 0
   private nextActionToken = 0
   private actionLock: { token: number } | null = null
   private pollIntervalSeconds: number
   private pollTimer: ReturnType<typeof setInterval> | null = null
-  private backgroundTimer: ReturnType<typeof setTimeout> | null = null
   private readonly pollInFlight = new Map<ResourceName, object>()
-  private heartbeatAlerted = false
-  private readonly backgroundCheckEnabled: () => boolean
-  private readonly onHeartbeatAlert?: (ageMs: number) => void
 
   constructor(options: BotSessionOptions) {
     this.credentials = { ...options.credentials }
     this.clientFactory =
       options.clientFactory ?? ((credentials) => new FreqtradeApiClient(credentials))
     this.pollIntervalSeconds = options.pollIntervalSeconds ?? POLL_INTERVAL_SECONDS
-    this.backgroundCheckEnabled = options.backgroundCheckEnabled ?? (() => false)
-    this.onHeartbeatAlert = options.onHeartbeatAlert
     this.state = reactive(createState(options.botId, 0)) as BotSessionState
     if (options.snapshot && sameConnectionIdentity(options.snapshot.identity, this.credentials)) {
       this.restoreSnapshot(options.snapshot)
       this.state.snapshotStale = true
     }
-  }
-
-  get currentClient(): FreqtradeApiClient | null {
-    return this.client
-  }
-
-  get isActionPending(): boolean {
-    return this.actionLock !== null
-  }
-
-  get currentEpoch(): number {
-    return this.state.epoch
   }
 
   ensureClient(): FreqtradeApiClient {
@@ -372,10 +351,6 @@ export class BotSessionController {
   resetData(): void {
     this.stop()
     this.clearStateData()
-  }
-
-  rebuildClient(): void {
-    this.client = null
   }
 
   private isCurrent(run: RequestRun): boolean {
@@ -580,7 +555,8 @@ export class BotSessionController {
     const group = await this.runGroup('trades', epoch, [
       [
         'trades.list',
-        (client, options) => client.trades({ limit: TRADES_PAGE_SIZE }, options),
+        (client, options) =>
+          client.trades({ limit: TRADES_PAGE_SIZE, order_by_id: false }, options),
         (value) => (this.state.data.trades = (value as TradesResponse).trades),
       ],
     ])
@@ -738,22 +714,6 @@ export class BotSessionController {
     }
   }
 
-  private evaluateHeartbeat(): void {
-    if (this.state.configReady && this.state.data.showConfig?.state === 'stopped') return
-    const timestamp = parseTimestamp(
-      this.state.data.health?.last_process_ts ?? this.state.data.health?.last_process ?? null,
-    )
-    if (timestamp === null) return
-    const age = Date.now() - timestamp
-    if (age > HEARTBEAT_STALE_MS) {
-      if (this.heartbeatAlerted) return
-      this.heartbeatAlerted = true
-      this.onHeartbeatAlert?.(age)
-      return
-    }
-    this.heartbeatAlerted = false
-  }
-
   private async pollResource(
     resource: ResourceName,
     refresh: () => Promise<unknown>,
@@ -780,19 +740,6 @@ export class BotSessionController {
     ])
   }
 
-  private scheduleBackgroundHealth = (delay = POLL_INTERVAL_SECONDS * 1000): void => {
-    if (this.backgroundTimer !== null) clearTimeout(this.backgroundTimer)
-    this.backgroundTimer = null
-    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') return
-    this.backgroundTimer = setTimeout(() => {
-      if (this.backgroundCheckEnabled())
-        void this.pollResource('health', () => this.refreshHealth())
-      this.scheduleBackgroundHealth(BACKGROUND_HEALTH_INTERVAL_MS)
-    }, delay)
-  }
-
-  private onVisibilityChange = (): void => this.scheduleBackgroundHealth()
-
   async refreshHealth(): Promise<RefreshSummary> {
     const epoch = this.state.epoch
     const { generation, results } = await this.runGroup('health', epoch, [
@@ -803,16 +750,12 @@ export class BotSessionController {
       ],
     ])
     const stale = !this.isCurrentGroup('health', generation, epoch)
-    if (!stale) this.evaluateHeartbeat()
     return summarizeRefresh(epoch, { health: results.every((result) => result.ok) }, stale)
   }
 
   startPolling(): void {
     if (this.pollTimer !== null) {
       clearInterval(this.pollTimer)
-    } else if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', this.onVisibilityChange)
-      this.scheduleBackgroundHealth()
     }
     this.pollTimer = setInterval(() => void this.pollTick(), this.pollIntervalSeconds * 1000)
   }
@@ -828,10 +771,6 @@ export class BotSessionController {
       clearInterval(this.pollTimer)
       this.pollTimer = null
     }
-    if (this.backgroundTimer !== null) clearTimeout(this.backgroundTimer)
-    this.backgroundTimer = null
-    if (typeof document !== 'undefined')
-      document.removeEventListener('visibilitychange', this.onVisibilityChange)
     this.pollInFlight.clear()
   }
 
@@ -874,12 +813,18 @@ export class BotSessionController {
     }
   }
 
+  clearCandleWarning(): void {
+    this.nextCandleRequest++
+    this.state.resourceErrors.candles = null
+  }
+
   async fetchCandles(
     pair: string,
     timeframe: string,
     limit = 180,
     columns?: string[],
   ): Promise<PairCandlesResponse | null> {
+    const generation = ++this.nextCandleRequest
     const key = `candles:${pair}|${timeframe}`
     const epoch = this.state.epoch
     const result = await this.call(key, (client, options) =>
@@ -896,10 +841,10 @@ export class BotSessionController {
           keys.slice(-8).map((entry) => [entry, this.state.data.candleCache[entry]]),
         )
       }
-      this.state.resourceErrors.candles = null
+      if (generation === this.nextCandleRequest) this.state.resourceErrors.candles = null
       return result.value as PairCandlesResponse
     }
-    if (!result.stale && epoch === this.state.epoch) {
+    if (!result.stale && epoch === this.state.epoch && generation === this.nextCandleRequest) {
       this.state.resourceErrors.candles = result.error ?? null
     }
     return null
@@ -945,7 +890,6 @@ export class BotSessionController {
     this.state.tradesReady = false
     this.state.configReady = false
     this.state.locksReady = false
-    this.heartbeatAlerted = false
   }
 
   cleanup(): void {

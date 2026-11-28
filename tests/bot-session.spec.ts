@@ -248,49 +248,21 @@ describe('BotSessionController', () => {
     }
   })
 
-  it('refreshes an old cached heartbeat before judging a resumed bot unhealthy', async () => {
-    vi.useFakeTimers()
-    const alert = vi.fn()
-    const session = new BotSessionController({
-      botId: 'first',
-      credentials,
-      clientFactory: () =>
-        fakeClient({
-          health: vi.fn().mockImplementation(async () => ({ last_process_ts: Date.now() })),
-        }),
-      onHeartbeatAlert: alert,
-    })
-    session.state.data.health = { last_process_ts: Date.now() - 60_000 } as never
-    try {
-      session.startPolling()
-      await vi.advanceTimersByTimeAsync(1_000)
-      expect(alert).not.toHaveBeenCalled()
-    } finally {
-      session.cleanup()
-      vi.useRealTimers()
-    }
-  })
-
-  it('keeps ten-second hidden health probes with a sixty-second foreground interval', async () => {
+  it('pauses every polling group while hidden and resumes when visible', async () => {
     vi.useFakeTimers()
     const originalVisibility = document.visibilityState
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
     const client = fakeClient()
-    const session = new BotSessionController({
-      botId: 'first',
-      credentials,
-      clientFactory: () => client,
-      pollIntervalSeconds: 60,
-      backgroundCheckEnabled: () => true,
-    })
+    const session = sessionFor(client)
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
     try {
       session.startPolling()
-      await vi.advanceTimersByTimeAsync(1_000)
-      expect(client.health).toHaveBeenCalledTimes(1)
-      session.setPollingInterval(50)
-      await vi.advanceTimersByTimeAsync(10_000)
-      expect(client.health).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(65_000)
+      expect(client.health).not.toHaveBeenCalled()
       expect(client.status).not.toHaveBeenCalled()
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(client.health).toHaveBeenCalledOnce()
+      expect(client.status).toHaveBeenCalledOnce()
     } finally {
       session.cleanup()
       Object.defineProperty(document, 'visibilityState', {
@@ -316,39 +288,6 @@ describe('BotSessionController', () => {
     session.setBot('first', replacement, snapshot)
     expect(session.state.data.locks).toBeNull()
     session.cleanup()
-  })
-
-  it('alerts once during failed background health checks and rearms after recovery', async () => {
-    vi.useFakeTimers()
-    const originalVisibility = document.visibilityState
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
-    const health = vi.fn().mockRejectedValue(new ApiError('cors', 'down'))
-    const alert = vi.fn()
-    const session = new BotSessionController({
-      botId: 'first',
-      credentials,
-      clientFactory: () => fakeClient({ health }),
-      backgroundCheckEnabled: () => true,
-      onHeartbeatAlert: alert,
-    })
-    session.state.data.health = { last_process_ts: Date.now() } as never
-    try {
-      session.startPolling()
-      await vi.advanceTimersByTimeAsync(65_000)
-      expect(alert).toHaveBeenCalledOnce()
-      health.mockImplementation(async () => ({ last_process_ts: Date.now() }))
-      await vi.advanceTimersByTimeAsync(12_000)
-      health.mockRejectedValue(new ApiError('cors', 'down again'))
-      await vi.advanceTimersByTimeAsync(45_000)
-      expect(alert).toHaveBeenCalledTimes(2)
-    } finally {
-      session.cleanup()
-      Object.defineProperty(document, 'visibilityState', {
-        value: originalVisibility,
-        configurable: true,
-      })
-      vi.useRealTimers()
-    }
   })
 
   it('keeps a snapshot stale until core and trades are both fresh', async () => {
@@ -534,6 +473,52 @@ describe('BotSessionController', () => {
     expect(status.mock.calls.length).toBeGreaterThan(firstRound)
     vi.useRealTimers()
   })
+
+  it('loads the latest close even after more than 300 trades', async () => {
+    const history = Array.from({ length: 301 }, (_, i) => ({
+      trade_id: i + 1,
+      close_timestamp: i + 1,
+    }))
+    const trades = vi.fn(async ({ limit, order_by_id }) => ({
+      trades: (order_by_id === false ? [...history].reverse() : history).slice(0, limit),
+    }))
+    const session = sessionFor(fakeClient({ trades }))
+    await session.refreshTrades()
+    expect(session.state.data.trades).toHaveLength(300)
+    expect(session.state.data.trades[0]?.trade_id).toBe(301)
+  })
+
+  it.each(['old failure', 'old success'])(
+    'keeps the current candle error state after an %s',
+    async (completion) => {
+      const old = deferred<unknown>()
+      const current = deferred<unknown>()
+      const pairCandles = vi
+        .fn()
+        .mockReturnValueOnce(old.promise)
+        .mockReturnValueOnce(current.promise)
+      const session = sessionFor(fakeClient({ pairCandles }))
+      const first = session.fetchCandles('A/USDT', '5m')
+      const second = session.fetchCandles('B/USDT', '5m')
+      const candles = { columns: [], data: [] }
+      if (completion === 'old failure') {
+        current.resolve(candles)
+        await second
+        old.reject(new ApiError('http', 'old failure', { status: 503 }))
+        await first
+        expect(session.state.resourceErrors.candles).toBeNull()
+        expect(session.state.data.candleCache['B/USDT|5m']).toEqual(candles)
+      } else {
+        current.reject(new ApiError('timeout', 'current failure'))
+        await second
+        old.resolve(candles)
+        await first
+        expect(session.state.resourceErrors.candles).toEqual({ key: 'errors.timeout' })
+        expect(session.state.data.candleCache['A/USDT|5m']).toEqual(candles)
+      }
+      session.cleanup()
+    },
+  )
 
   it('does not retry candle requests for server errors', async () => {
     const pairCandles = vi.fn().mockRejectedValue(

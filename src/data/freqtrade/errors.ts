@@ -1,8 +1,5 @@
 export type ApiErrorKind =
-  'config' | 'timeout' | 'aborted' | 'cors' | 'offline' | 'auth' | 'http' | 'parse'
-
-/** Raised when an endpoint a feature depends on is missing or refuses to serve us. */
-export const WS_AUTH_UNSUPPORTED_STATUS: readonly number[] = [404, 405, 501]
+  'config' | 'timeout' | 'aborted' | 'cors' | 'offline' | 'auth' | 'http' | 'parse' | 'rejected'
 
 export interface ApiErrorOptions {
   status?: number
@@ -45,6 +42,8 @@ export function describeError(error: unknown): { key: string; params?: Record<st
         return { key: 'errors.cors' }
       case 'config':
         return { key: 'errors.config' }
+      case 'rejected':
+        return { key: 'errors.rejected' }
       case 'parse':
         return { key: 'errors.parse' }
       case 'aborted':

@@ -331,7 +331,6 @@ watch(
       :title="bot.labelWithBot(t('actions.forceExit'))"
       :body="t('actions.forceExitHint')"
       :confirm-label="t('actions.forceExit')"
-      :require-text="exitTarget?.pair ?? ''"
       :pending="bot.actionPending === 'forceExit'"
       @cancel="exitTarget = null"
       @confirm="confirmExit"

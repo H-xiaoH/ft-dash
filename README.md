@@ -67,17 +67,11 @@ An installable Vue PWA that talks to your bot directly.</p>
   Scrolling away from the top holds the current log window. Choose "Back to Latest" to catch up.
 - 🖥️ **System** — CPU/RAM/load, heartbeat lag warning, process uptime, the effective config
   (strategy, exchange, trading mode, stake mode).
-- 🔔 **Alerts** — optional system notifications for fills, warnings, exceptions, a shutdown
-  event and a heartbeat that has been silent for 30 seconds. They fire while the page or the
-  installed app is open (background tabs included) — a background tab is checked on a slower
-  cadence (every 10 seconds), but browser throttling or suspension can delay it further,
-  so background notification timing is not guaranteed. A closed app cannot be reached without a
-  push server, which this front-end-only design does not have.
 - 🎛️ **Bot controls** — pause/resume entries, stop, reload config, close a position, edit the
   blacklist and release locks. These are *off by default* and require an explicit
   acknowledgement in Settings. Every destructive action asks for confirmation in a dialog;
-  closing a position, releasing a pair lock, and removing a blacklist entry require typing
-  the pair or blacklist entry.
+  releasing a pair lock and removing a blacklist entry also require typing the pair or
+  blacklist entry.
 
 Interface languages: **简体中文** and **English** (follows the browser by default).
 
@@ -100,13 +94,13 @@ left rail walks pages — one notch is one page, a trackpad's stream keeps walki
 and the page behind the rail does not move. The wheel only takes over there.
 
 While the tab is visible, regular data groups poll at the interval set under Settings → Interface
-(1 second by default). Regular polling pauses when the tab is hidden. If alerts are enabled,
-background health checks are attempted independently every 10 seconds. On the visible Market
+(1 second by default). Polling pauses when the tab is hidden. On the visible Market
 page, candles refresh 30 seconds after a successful request and retry 1 second after a failure.
 Historic equity refreshes on entering or returning to the visible Overview, every 60 seconds
 while it remains visible, and on manual refresh. The current equity point uses the regular balance data.
 Requests already in flight are shared per resource group; a slow health or analytics response
-does not block trading data, connection startup, or retrying completed groups.
+does not block trading data, connection startup, or retrying completed groups. Failed resource
+groups appear in a warning so retained figures are not mistaken for current data.
 
 ## 🚀 Quick start
 
@@ -165,8 +159,8 @@ checked on a real device — worth two minutes in Safari with the PWA installed:
    scrolls; the P&L tag stays pinned to the right.
 5. **Language**: switching applies immediately; with "follow system" selected, changing the
    system language changes the app when you return to it.
-6. **Live stream**: foreground updates tick every second; backgrounding and returning resumes;
-   **a fully closed app receives no alerts** — a known limit of a frontend-only app.
+6. **Polling**: foreground updates follow the configured interval; backgrounding pauses polling,
+   and returning resumes it.
 7. **Cross-device**: acting on the bot elsewhere shows up here within seconds.
 
 Open the app, then enter your API base URL, username and password. The sign-in is checked
@@ -178,12 +172,11 @@ header to the API you entered.
 ### 🤖 Several bots
 
 One ft-dash can manage several bots. Select the active connection in **Settings → Backends**,
-and choose "Manage backends" to add, edit or delete entries. Only one backend is polled and
-connected to a live stream at a time. Switching resets search, filters, paging and open detail
+and choose "Manage backends" to add, edit or delete entries. Only one backend is polled at a time. Switching resets search, filters, paging and open detail
 drawers.
 
 - By default, credentials stay in the current tab. Turning off "remember on this device"
-  removes passwords and stream tokens from long-term storage and keeps sessions in updated tabs.
+  removes passwords from long-term storage and keeps sessions in updated tabs.
   After upgrading, refresh or close any tabs or installed windows still running an older build.
 - When there are at least two backends and the top bar has room, it shows the active backend and
   a shortcut to "Manage backends". Confirmations for **write actions** name the affected backend.
@@ -214,7 +207,6 @@ from. Add it to the Freqtrade config and restart the bot:
     "listen_port": 8080,
     "username": "your-api-user",
     "password": "a-long-random-password",
-    "jwt_secret_key": "a-long-random-string",
     "CORS_origins": ["https://your-name.github.io", "http://localhost:5173"]
   }
 }
@@ -228,24 +220,12 @@ CORS list, use the local proxy with Vite dev or preview (see `.env.example`): po
 
 ## 🔐 Authentication
 
-Two transports, two mechanisms — Freqtrade decides which one each accepts:
+The app uses **HTTP Basic** for REST polling and control requests. Configure the API username,
+password and allowed CORS origins. The transport also supports an explicitly supplied Bearer
+JWT and retries a rejected JWT once with Basic.
 
-| Transport | Mechanism | Notes |
-| --- | --- | --- |
-| REST (`/status`, `/profit`, actions, …) | **HTTP Basic or Bearer JWT** | Basic is used until a JWT is available. A rejected JWT is retried once with Basic. |
-| `POST /token/login` | **HTTP Basic** | Only called to mint the JWT below. |
-| WebSocket (`/message/ws`) | **`?token=` query parameter** | A browser cannot attach an `Authorization` header to a WebSocket handshake, so Basic is impossible here. Freqtrade accepts either a JWT from `/token/login` (requires `api_server.jwt_secret_key`) or the shared `api_server.ws_token`. |
-
-For live updates, the app requests a fresh JWT from `/token/login` when connecting.
-If the endpoint is unavailable or the handshake is refused, it can fall back to the
-`ws_token` saved in that backend’s editor.
-
-If a request still returns 401 after the Basic retry, polling stops and the app returns to
-the sign-in form with the backend list and fields intact. Check the credentials; if the
-browser reports a cross-origin error, also check the proxy and CORS configuration.
-
-After three rejected WebSocket handshakes, the app retries on a one-minute interval.
-REST polling continues during those retries.
+If a request returns 401, polling stops and the app returns to the sign-in form with the backend
+list and fields intact. Check the credentials, proxy and CORS configuration.
 
 ## 📦 Deploying to GitHub Pages
 
@@ -278,10 +258,6 @@ Never commit a real host, username or password: `.env*` files are git-ignored.
   data is readable without credentials that pass your bot's basic auth.
 - **Serve it over HTTPS** and use a long random API password. The credentials live in the
   visitor's browser, not on a server.
-- **Freqtrade logs the websocket URL**, and the token is passed as a query parameter
-  (Freqtrade's protocol has no alternative). Console URLs therefore appear in the bot log;
-  ft-dash requests a fresh JWT for each connection and never reuses one, so exposure is
-  limited to the token's 15-minute lifetime.
 - **Nothing is cached from the API.** The service worker precaches only the app shell
   (HTML/CSS/JS/fonts/icons); all `/api/…` traffic is network-only.
 - Bot controls stay disabled until you switch them on in Settings, and they act on your live
@@ -304,8 +280,8 @@ report boundaries.
 
 Older releases may lack individual endpoints (for example `/pair_candles` column filtering or
 `/stats` durations); the affected panel then shows an error or stays empty instead of
-breaking the app. WebSocket delivery needs either `api_server.jwt_secret_key` (for automatic
-JWT auth) or a configured `api_server.ws_token`.
+breaking the app. Failed resources are named in a warning, and retained data is marked as
+potentially out of date until a refresh succeeds.
 
 ## 🧰 Tech stack
 
@@ -317,8 +293,8 @@ Vue 3 (`<script setup>` + TypeScript) · Vite · Pinia · vue-router · vue-i18n
 ```
 src/
   data/freqtrade/ transport (auth, timeouts, error mapping), API client, bot session
-  lib/             stream client, formatters, pair statistics, CSV, storage
-  stores/          settings, bot data, polling and stream state
+  lib/             formatters, pair statistics, CSV, storage
+  stores/          settings, bot data and polling state
   views/           one file per screen
   components/      shell pieces, hand-rolled charts, toolbar controls, dialogs
   composables/     locale-bound formatters, toasts, responsive chart heights

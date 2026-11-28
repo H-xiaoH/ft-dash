@@ -317,7 +317,10 @@ for (const width of [360, 768, 1280]) {
     const geometry = () =>
       market.evaluate((el) => {
         const plot = el.querySelector('.market__plot')!.getBoundingClientRect()
-        return { x: plot.x, y: plot.y, width: plot.width, height: plot.height }
+        // The new resource warning can move the page viewport. Measure plot stability
+        // inside that viewport so an expected warning is not mistaken for a chart jump.
+        const frame = el.getBoundingClientRect()
+        return { x: plot.x - frame.x, y: plot.y - frame.y, width: plot.width, height: plot.height }
       })
     const before = await geometry()
     let release!: () => void
@@ -375,6 +378,7 @@ for (const width of [360, 768, 1280]) {
       const plot = market.locator('.market__plot')
       await expect(plot).toHaveAttribute('aria-busy', 'false')
       await expect(plot.locator('.v-skeleton-loader')).toBeVisible()
+      await expect(page.locator('.global-notices')).toContainText('K 线更新失败')
       const placeholder = plot.locator('.v-skeleton-loader__image')
       await expect
         .poll(async () => {
@@ -501,5 +505,55 @@ test('a touch drag scales the right axis while the chart body still scrolls the 
     expect(await axisBitmap()).toBe(original)
   } finally {
     await cdp.detach()
+  }
+})
+
+test('a pending candle failure cannot warn after switching back to a cached pair', async ({
+  page,
+}) => {
+  await settlePages(page)
+  const market = livePage(page)
+  const picker = market.locator('.filter-menu__button')
+  const pairs = market.getByRole('region', { name: '白名单' })
+  const selectPair = (pair: string) => pairs.getByRole('cell', { name: pair, exact: true }).click()
+  await expect(market.locator('.candles__plot canvas').first()).toBeVisible()
+  await expect(picker).toContainText('OPEN/USDT')
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let started!: () => void
+  const requested = new Promise<void>((resolve) => (started = resolve))
+  let calls = 0
+  await page.route('**/api/v1/pair_candles**', async (route) => {
+    calls++
+    started()
+    await gate
+    await route.fulfill({
+      status: 503,
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      json: {},
+    })
+  })
+  try {
+    await selectPair('BBB/USDT')
+    await requested
+    await selectPair('OPEN/USDT')
+    await expect(market.locator('.candles__plot canvas').first()).toBeVisible()
+    const failed = page.waitForResponse(
+      (response) => response.url().includes('pair_candles') && response.status() === 503,
+    )
+    release()
+    await (await failed).finished()
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    )
+    expect(calls).toBe(1)
+    await expect(
+      page.locator('.global-notices').getByText('K 线更新失败', { exact: false }),
+    ).toHaveCount(0)
+  } finally {
+    release()
   }
 })

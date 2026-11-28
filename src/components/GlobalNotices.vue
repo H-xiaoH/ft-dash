@@ -33,6 +33,12 @@ const heartbeatLate = computed(
     bot.heartbeatAgeMs > HEARTBEAT_STALE_MS,
 )
 
+const failedResources = computed(() =>
+  Object.entries(bot.resourceErrors ?? {})
+    .filter(([, error]) => error)
+    .map(([resource]) => t(`notices.resources.${resource}`)),
+)
+
 const notices = computed<Notice[]>(() => {
   const next: Notice[] = []
 
@@ -43,6 +49,15 @@ const notices = computed<Notice[]>(() => {
       title: t('connect.failed'),
       // The poll keeps asking; that is the fix for an unreachable bot, so say so.
       message: `${connectionMessage.value} ${t('notices.autoRetry')}`,
+    })
+  }
+
+  if (!props.standalone && failedResources.value.length) {
+    next.push({
+      id: 'stale-data',
+      type: 'warning',
+      title: t('notices.staleTitle'),
+      message: t('notices.staleBody', { resources: failedResources.value.join(', ') }),
     })
   }
 

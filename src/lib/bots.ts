@@ -10,7 +10,6 @@ export interface Bot {
   baseUrl: string
   username: string
   password: string
-  wsToken: string
   /** Epoch ms of the last time this bot was selected; `null` until it has been used. */
   lastUsedAt: number | null
 }
@@ -20,7 +19,6 @@ export interface BotInput {
   baseUrl: string
   username: string
   password: string
-  wsToken?: string
 }
 
 export const BOTS_KEY = 'ftdash.bots.v2'
@@ -70,7 +68,6 @@ function parseBot(raw: unknown): Bot | null {
     baseUrl,
     username,
     password: typeof entry.password === 'string' ? entry.password : '',
-    wsToken: typeof entry.wsToken === 'string' ? entry.wsToken : '',
     lastUsedAt: typeof entry.lastUsedAt === 'number' ? entry.lastUsedAt : null,
   }
 }
@@ -82,5 +79,5 @@ export function parseBots(raw: unknown): Bot[] {
 
 /** Storage copy. Passwords are written to disk only when they are meant to be kept. */
 export function serializeBots(bots: Bot[], includeSecrets: boolean): Bot[] {
-  return bots.map((bot) => (includeSecrets ? { ...bot } : { ...bot, password: '', wsToken: '' }))
+  return bots.map((bot) => (includeSecrets ? { ...bot } : { ...bot, password: '' }))
 }

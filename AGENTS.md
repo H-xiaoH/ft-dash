@@ -5,9 +5,10 @@
 
 ## 硬约束
 
-- 接口只走 `src/data/freqtrade`（transport 负责 Basic/JWT、超时、AbortSignal、错误分类）；推送走 `src/lib/stream.ts` 与 `stores/bot.ts`。
+- 接口只走 `src/data/freqtrade`（transport 负责 Basic/JWT、超时、AbortSignal、错误分类）；数据刷新由 `BotSessionController` 的 REST 轮询负责。
+- 不调用系统通知 API 或原生 `alert` / `confirm` / `prompt`；操作确认与运行提示使用页面内组件。
 - 纯前端：不加后端、不加第三方 API；Service Worker 只缓存应用外壳，`/api/` 一律走网络。
-- 写操作必须同时满足 `allowControls` 与 `controlsAcknowledged`；危险操作用交易对名二次确认。
+- 写操作必须同时满足 `allowControls` 与 `controlsAcknowledged`；手动平仓保留弹窗二次确认；解除交易锁与移出黑名单还需输入交易对名或原条目。
 - 文案同时进 `src/i18n/locales/zh-CN.ts` 与 `en.ts`，键位保持一致（`tests/i18n.spec.ts` 会拦）。
 - 基础界面采用 Vuetify 4 / MD3；周期图用 ECharts + vue-echarts，市场 K 线用 Lightweight Charts，页面切换用 Swiper Vue。
 - `inert` 无 polyfill，浏览器下限 iOS Safari 16.4。

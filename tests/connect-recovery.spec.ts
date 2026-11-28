@@ -128,7 +128,7 @@ describe('connect recovery', () => {
     await vi.advanceTimersByTimeAsync(1_100)
     expect(bot.connection).toBe('online')
     expect(bot.errorKey).toBeNull()
-    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/token/login'))).toBe(true)
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/token/login'))).toBe(false)
 
     bot.cleanup()
   })
@@ -140,7 +140,6 @@ describe('connect recovery', () => {
       username: 'a',
       password: 'p',
     })
-    settings.websocket = false
     const fetcher = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input)).pathname.replace('/api/v1', '')
       if (path === '/show_config')

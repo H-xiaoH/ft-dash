@@ -25,6 +25,8 @@ const { rawBot } = vi.hoisted(() => ({
     trades: [],
     candleCache: {} as Record<string, PairCandlesResponse>,
     writesAllowed: false,
+    canDeleteLocks: false,
+    clearCandleWarning: () => {},
     actionPending: null as string | null,
     stakeCurrency: 'USDT',
     fetchCandles: (pair: string): Promise<PairCandlesResponse | null> => {
@@ -76,6 +78,36 @@ async function makeRouter() {
 }
 
 describe('MarketView', () => {
+  it('skips missing OHLC prices without treating them as zero', async () => {
+    const router = await makeRouter()
+    const wrapper = mount(MarketView, {
+      global: { plugins: [i18n, router], stubs: { CandleChart: true } },
+    })
+    try {
+      await nextTick()
+      const candles = response('AAA/USDT')
+      candles.data = [
+        ['2026-10-24 12:00:00', '1', '1.1', '0.9', '1.05', null],
+        ...[1, 2, 3, 4].flatMap((column) =>
+          [null, '', 'bad'].map((invalid) => {
+            const row: (string | number | null)[] = ['2026-10-24 12:05:00', 1, 1.1, 0.9, 1.05, 10]
+            row[column] = invalid
+            return row
+          }),
+        ),
+      ]
+      candles.length = candles.data.length
+      bot.candleCache['AAA/USDT|5m'] = candles
+      pending[0]?.resolve(candles)
+      await flushPromises()
+      expect(wrapper.getComponent(CandleChart).props('candles')).toEqual([
+        { time: '2026-10-24 12:00:00', open: 1, high: 1.1, low: 0.9, close: 1.05, volume: null },
+      ])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('retries an empty response after one second without showing empty-data copy', async () => {
     vi.useFakeTimers()
     const router = await makeRouter()

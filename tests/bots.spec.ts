@@ -13,18 +13,60 @@ import {
 } from '@/lib/bots'
 import { useSettingsStore } from '@/stores/settings'
 
-const bot = (over: Partial<Bot> = {}): Bot => ({
+const bot = (over: Partial<Bot> & { wsToken?: string } = {}): Bot => ({
   id: 'bot-1',
   name: 'main',
   baseUrl: 'https://ft.example/api/v1',
   username: 'trader',
   password: 'secret',
-  wsToken: '',
   lastUsedAt: null,
   ...over,
 })
 
 describe('bot helpers', () => {
+  it.each([true, false])(
+    'removes retired stream settings while preserving the remember=%s policy',
+    (remember) => {
+      localStorage.clear()
+      sessionStorage.clear()
+      setActivePinia(createPinia())
+      localStorage.setItem(
+        'ftdash.settings.v2',
+        JSON.stringify({ websocket: true, streamAuth: 'ws_token', wsToken: 'settings-token' }),
+      )
+      localStorage.setItem(
+        'ftdash.rememberCredentials.v2',
+        JSON.stringify({ generation: null, enabled: remember }),
+      )
+      localStorage.setItem(BOTS_KEY, JSON.stringify([bot({ wsToken: 'local-token' })]))
+      sessionStorage.setItem(BOTS_SESSION_KEY, JSON.stringify([bot({ wsToken: 'tab-token' })]))
+      const settings = useSettingsStore()
+      expect(settings.password).toBe('secret')
+      expect(settings.remember).toBe(remember)
+      expect(localStorage.getItem(BOTS_KEY)?.includes('"password":"secret"')).toBe(remember)
+      expect(sessionStorage.getItem(BOTS_SESSION_KEY)).toContain('"password":"secret"')
+      expect(localStorage.getItem(BOTS_KEY)).not.toContain('local-token')
+      expect(sessionStorage.getItem(BOTS_SESSION_KEY)).not.toContain('tab-token')
+      expect(localStorage.getItem('ftdash.settings.v2')).not.toContain('settings-token')
+      expect(localStorage.getItem('ftdash.settings.v2')).not.toContain('websocket')
+    },
+  )
+
+  it('drops a retired enabled notification preference without changing other settings', () => {
+    localStorage.clear()
+    sessionStorage.clear()
+    setActivePinia(createPinia())
+    localStorage.setItem(
+      'ftdash.settings.v2',
+      JSON.stringify({ notifications: true, locale: 'en', pollInterval: 12 }),
+    )
+    const settings = useSettingsStore()
+    expect(settings).not.toHaveProperty('notifications')
+    expect(localStorage.getItem('ftdash.settings.v2')).not.toContain('notifications')
+    expect(settings.localePreference).toBe('en')
+    expect(settings.pollIntervalSeconds).toBe(12)
+  })
+
   it('derives a default name from the API host', () => {
     expect(botNameFromUrl('https://ft.example.com/hxiaoh/api/v1')).toBe('ft.example.com')
     expect(botNameFromUrl('ft.example.com')).toBe('ft.example.com')
@@ -55,7 +97,7 @@ describe('bot helpers', () => {
     expect(serializeBots([bot()], true)[0].password).toBe('secret')
   })
 
-  it('does not write passwords or ws tokens to localStorage when remember is off', async () => {
+  it('does not write passwords to localStorage when remember is off', async () => {
     localStorage.clear()
     sessionStorage.clear()
     setActivePinia(createPinia())
@@ -65,7 +107,6 @@ describe('bot helpers', () => {
       baseUrl: 'https://a.example/api/v1',
       username: 'a',
       password: 'p',
-      wsToken: 'stream-secret',
     })
 
     await nextTick()
@@ -73,12 +114,12 @@ describe('bot helpers', () => {
     expect(localStorage.getItem(BOTS_KEY)).not.toContain('"wsToken":"stream-secret"')
     expect(localStorage.getItem('ftdash.settings.v2')).not.toContain('stream-secret')
     expect(sessionStorage.getItem(BOTS_SESSION_KEY)).toContain('"password":"p"')
-    expect(sessionStorage.getItem(BOTS_SESSION_KEY)).toContain('"wsToken":"stream-secret"')
+    expect(sessionStorage.getItem(BOTS_SESSION_KEY)).not.toContain('stream-secret')
 
     settings.remember = true
     await nextTick()
     expect(localStorage.getItem(BOTS_KEY)).toContain('"password":"p"')
-    expect(localStorage.getItem(BOTS_KEY)).toContain('"wsToken":"stream-secret"')
+    expect(localStorage.getItem(BOTS_KEY)).not.toContain('stream-secret')
   })
 })
 
@@ -89,7 +130,7 @@ describe('bots store', () => {
     setActivePinia(createPinia())
   })
 
-  it('does not restore a tab password or token for a changed backend address', () => {
+  it('does not restore a tab password for a changed backend address', () => {
     localStorage.setItem(
       BOTS_KEY,
       JSON.stringify([
@@ -104,7 +145,7 @@ describe('bots store', () => {
     const settings = useSettingsStore()
     expect(settings.baseUrl).toBe('https://new.example/api/v1')
     expect(settings.password).toBe('')
-    expect(settings.wsToken).toBe('')
+    expect(settings).not.toHaveProperty('wsToken')
     settings.$dispose()
   })
 
@@ -285,7 +326,7 @@ describe('bots store', () => {
 
     const reloaded = useSettingsStore(createPinia())
     expect(reloaded.password).toBe('secret')
-    expect(reloaded.wsToken).toBe('stream-secret')
+    expect(reloaded).not.toHaveProperty('wsToken')
     expect(reloaded.remember).toBe(false)
     original.$dispose()
     restored.$dispose()
@@ -299,7 +340,7 @@ describe('bots store', () => {
     const settings = useSettingsStore()
     expect(settings.remember).toBe(true)
     expect(settings.password).toBe('secret')
-    expect(settings.wsToken).toBe('stream-secret')
+    expect(settings).not.toHaveProperty('wsToken')
     expect(settings.localePreference).toBe('en')
     expect(localStorage.getItem('ftdash.bots.v1')).toBeNull()
     expect(localStorage.getItem('ftdash.settings.v1')).toBeNull()
@@ -415,15 +456,10 @@ describe('bots store', () => {
       baseUrl: 'https://a.example/api/v1',
       username: 'a',
       password: 'p',
-      wsToken: 'stream-secret',
     })
     settings.localePreference = 'en'
     settings.timezone = 'UTC'
-    settings.websocket = false
-    settings.streamAuth = 'ws_token'
-    settings.wsToken = 'stream-secret'
     settings.allowControls = true
-    settings.notifications = true
     settings.remember = true
     settings.controlsAcknowledged = true
 
@@ -435,37 +471,14 @@ describe('bots store', () => {
     expect(settings.baseUrl).toBe('')
     expect(settings.username).toBe('')
     expect(settings.password).toBe('')
-    expect(settings.wsToken).toBe('')
+    expect(settings).not.toHaveProperty('wsToken')
     expect(settings.localePreference).toBe('system')
     expect(settings.timezone).toBe('browser')
-    expect(settings.websocket).toBe(true)
-    expect(settings.streamAuth).toBe('auto')
     expect(settings.allowControls).toBe(false)
-    expect(settings.notifications).toBe(false)
     expect(settings.remember).toBe(false)
     expect(settings.controlsAcknowledged).toBe(false)
     expect(localStorage.getItem(BOTS_KEY)).toBeNull()
     expect(localStorage.getItem(ACTIVE_BOT_KEY)).toBeNull()
     expect(sessionStorage.getItem(BOTS_SESSION_KEY)).toBeNull()
-  })
-
-  it('does not let a new bot inherit the active bot ws token', () => {
-    const settings = useSettingsStore()
-    const first = settings.addBot({
-      name: 'main',
-      baseUrl: 'https://a.example/api/v1',
-      username: 'a',
-      password: 'p',
-      wsToken: 'old-token',
-    })
-    const second = settings.addBot({
-      name: 'side',
-      baseUrl: 'https://b.example/api/v1',
-      username: 'b',
-      password: 'q',
-    })
-
-    expect(first.wsToken).toBe('old-token')
-    expect(second.wsToken).toBe('')
   })
 })

@@ -1,5 +1,4 @@
 import type {
-  AccessToken,
   BalanceResponse,
   BlacklistResponse,
   DailyResponse,
@@ -101,13 +100,6 @@ function array<T>(
 ): T[] {
   const candidate = required(value, key, Array.isArray, context, expected)
   return candidate.map((item, index) => parseItem(item, `response.${key}[${index}]`))
-}
-
-function parseAccessToken(value: unknown, context: ParseContext): AccessToken {
-  const object = record(value, context)
-  const accessToken = required(object, 'access_token', isString, context, 'a string')
-  optional(object, 'refresh_token', isString, context, 'a string')
-  return { ...object, access_token: accessToken } as AccessToken
 }
 
 function parsePing(value: unknown, context: ParseContext): { status: string } {
@@ -383,6 +375,18 @@ function parseBlacklist(value: unknown, context: ParseContext): BlacklistRespons
   return asResponse<BlacklistResponse>(object)
 }
 
+function parseBlacklistChange(value: unknown, context: ParseContext): BlacklistResponse {
+  const result = parseBlacklist(value, context)
+  const errors = optional(record(value, context), 'errors', isObject, context, 'an object')
+  if (errors && Object.keys(errors).length) {
+    throw new ApiError('rejected', 'Blacklist change was rejected', {
+      endpoint: context.endpoint,
+      url: context.url,
+    })
+  }
+  return result
+}
+
 function parseLocks(value: unknown, context: ParseContext): LocksResponse {
   const object = record(value, context)
   required(object, 'lock_count', isNumber, context, 'a number')
@@ -478,17 +482,6 @@ export class FreqtradeApiClient {
     return parser(value, { endpoint: path, url: this.parseUrl(path) })
   }
 
-  /** Mints a JWT for the websocket endpoint. */
-  async login(): Promise<string> {
-    const token = await this.parsed('/token/login', parseAccessToken, {
-      method: 'POST',
-      basic: true,
-      timeoutMs: 15_000,
-    })
-    this.transport.setBearerToken(token.access_token)
-    return token.access_token
-  }
-
   // --- read-only endpoints -------------------------------------------------
 
   ping(options: RequestOptions = {}): Promise<{ status: string }> {
@@ -524,11 +517,11 @@ export class FreqtradeApiClient {
   }
 
   trades(
-    params: { limit?: number; offset?: number } = {},
+    params: { limit?: number; offset?: number; order_by_id?: boolean } = {},
     options: RequestOptions = {},
   ): Promise<TradesResponse> {
     return this.parsed('/trades', parseTrades, {
-      query: { limit: params.limit, offset: params.offset },
+      query: { limit: params.limit, offset: params.offset, order_by_id: params.order_by_id },
       ...options,
     })
   }
@@ -616,7 +609,7 @@ export class FreqtradeApiClient {
   }
 
   addBlacklist(pairs: string[], options: RequestOptions = {}): Promise<BlacklistResponse> {
-    return this.parsed('/blacklist', parseBlacklist, {
+    return this.parsed('/blacklist', parseBlacklistChange, {
       method: 'POST',
       body: { blacklist: pairs },
       ...options,
@@ -624,7 +617,7 @@ export class FreqtradeApiClient {
   }
 
   deleteBlacklist(pairs: string[], options: RequestOptions = {}): Promise<BlacklistResponse> {
-    return this.parsed('/blacklist', parseBlacklist, {
+    return this.parsed('/blacklist', parseBlacklistChange, {
       method: 'DELETE',
       query: { pairs_to_delete: pairs },
       ...options,

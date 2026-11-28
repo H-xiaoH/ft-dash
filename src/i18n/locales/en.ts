@@ -106,6 +106,19 @@ export default {
     empty: 'No backends yet — add one.',
   },
   notices: {
+    staleTitle: 'Some data could not be updated',
+    staleBody:
+      '{resources} could not be updated. Displayed data may be out of date. Retrying automatically.',
+    resources: {
+      core: 'Positions and balances',
+      trades: 'Trade history',
+      analytics: 'Statistics',
+      market: 'Market lists',
+      system: 'System and configuration',
+      health: 'Heartbeat',
+      historicBalance: 'Historic equity',
+      candles: 'Candles',
+    },
     updateAvailable: 'A new version is available',
     updateReload: 'The page will reload after updating.',
     applyUpdate: 'Update now',
@@ -335,7 +348,6 @@ export default {
     config: 'Configuration',
     health: 'Health',
     connection: 'Connection status',
-    wsConnected: 'Connected',
     lastFetch: 'Last fetch',
     endpoint: 'Endpoint',
     latency: 'Latency',
@@ -350,8 +362,6 @@ export default {
     region: 'Region',
     timezone: 'Time zone',
     timezoneBrowser: 'Follow the browser',
-    wsToken: 'ws_token',
-    wsTokenPlaceholder: 'Empty = use auto login',
     dataTitle: 'On-device data',
     dataHint:
       'Credentials, language and interface settings live in this browser only. Nothing is uploaded anywhere.',
@@ -379,21 +389,14 @@ export default {
     offline: 'This device is offline.',
     cors: 'Blocked by the browser: host unreachable, or this origin is not allowed by CORS.',
     config: 'The API address is not valid.',
-    parse: 'The server did not return JSON. Is the address pointing at a Freqtrade API?',
+    rejected: 'The backend rejected this action.',
+    parse: 'The response format was unexpected. Check the API address and backend version.',
     aborted: 'Request cancelled.',
     http: 'Request failed (HTTP {status}): {detail}',
     unknown: 'Something went wrong.',
     notFound: 'Endpoint not found — the Freqtrade version may be too old.',
     pageLoad: 'That page failed to load. Check your connection and try again.',
     notInState: 'The backend is not in a state that supports this endpoint.',
-    wsTokenMissing: 'ws_token auth is selected but no token is set.',
-    wsAuthUnsupported:
-      'Could not get a stream token: /token/login is unavailable. The Freqtrade version may be too old, or api_server.jwt_secret_key is missing.',
-    wsAuthCredentials: 'Could not get a stream token: the API username or password was rejected.',
-    wsAuthUnavailable: 'Could not get a stream token: no usable auth method.',
-    wsAuthPending: 'No stream token yet.',
-    wsRejected:
-      'WebSocket handshake rejected (403): the token was refused, or your reverse proxy does not forward Upgrade requests. Try a ws_token or check the proxy config.',
   },
   chart: {
     reset: 'Reset',
@@ -426,12 +429,6 @@ export default {
     volume: 'Vol',
     change: 'Chg',
     latest: 'Latest',
-  },
-  notify: {
-    heartbeatTitle: 'Backend heartbeat is late',
-    heartbeatBody: 'No processing update for {age} — the trading loop may be stuck.',
-    stoppedTitle: 'Backend stopped',
-    stoppedBody: 'A shutdown event was received — check the backend.',
   },
   duration: {
     day: 'd',

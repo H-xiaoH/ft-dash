@@ -21,7 +21,6 @@ interface BotForm {
   baseUrl: string
   username: string
   password: string
-  wsToken: string
 }
 
 const { t } = useI18n()
@@ -131,7 +130,7 @@ function closeManage(restoreFocus = false) {
 
 function startAdd() {
   nameTouched.value = false
-  form.value = { id: null, name: '', baseUrl: '', username: '', password: '', wsToken: '' }
+  form.value = { id: null, name: '', baseUrl: '', username: '', password: '' }
 }
 
 function startEdit(entry: Bot) {
@@ -143,7 +142,6 @@ function startEdit(entry: Bot) {
     username: entry.username,
     // Left blank on purpose: an empty box keeps the stored password.
     password: '',
-    wsToken: entry.wsToken,
   }
 }
 
@@ -179,7 +177,7 @@ async function submit() {
       entry.password.length > 0 ||
       baseUrl !== stored.baseUrl ||
       username !== stored.username
-    // Renaming or updating the stream token stays available while the backend is offline.
+    // Renaming stays available while the backend is offline.
     if (password && credentialsChanged) {
       await probe.ping()
       if (!settings.isLocalDataRevisionCurrent(localDataRevision)) return
@@ -199,7 +197,6 @@ async function submit() {
         baseUrl,
         username,
         password: entry.password || undefined,
-        wsToken: !sameIdentity && entry.wsToken === stored?.wsToken ? '' : entry.wsToken,
       })
       if (entry.id === settings.activeBotId) {
         await bot.connect()
@@ -207,7 +204,7 @@ async function submit() {
         pushToast(t('common.saved'), 'good')
       }
     } else {
-      settings.addBot({ name, baseUrl, username, password: entry.password, wsToken: entry.wsToken })
+      settings.addBot({ name, baseUrl, username, password: entry.password })
       pushToast(t('bots.added', { name }), 'good')
     }
     if (form.value === currentForm) form.value = null
@@ -440,15 +437,6 @@ async function confirmRemove() {
                       type="password"
                       autocomplete="current-password"
                       :placeholder="form.id ? t('settings.passwordKept') : ''"
-                    />
-                    <VTextField
-                      v-model="form.wsToken"
-                      :label="t('settings.wsToken')"
-                      class="num"
-                      type="password"
-                      autocomplete="off"
-                      spellcheck="false"
-                      :placeholder="t('settings.wsTokenPlaceholder')"
                     />
                   </div>
                   <p class="small muted">{{ t('bots.probeHint') }}</p>

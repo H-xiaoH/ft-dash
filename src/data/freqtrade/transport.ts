@@ -52,19 +52,6 @@ export function sameConnectionIdentity(
   }
 }
 
-/** Absolute http(s) base, resolved against the current origin when relative. */
-export function absoluteBaseUrl(baseUrl: string): string {
-  if (/^https?:\/\//i.test(baseUrl)) return baseUrl
-  const origin = typeof window === 'undefined' ? '' : window.location.origin
-  return `${origin}${baseUrl}`
-}
-
-export function websocketUrl(baseUrl: string, token: string): string {
-  const absolute = absoluteBaseUrl(baseUrl)
-  const wsRoot = absolute.replace(/^http/i, 'ws')
-  return `${wsRoot}/message/ws?token=${encodeURIComponent(token)}`
-}
-
 function base64Utf8(value: string): string {
   const bytes = new TextEncoder().encode(value)
   let binary = ''

@@ -14,6 +14,7 @@ import { useChartHeight } from '@/composables/useChartHeight'
 import { pushToast } from '@/composables/useToast'
 import type { Lock } from '@/lib/types'
 import { buildEntryMarker } from '@/lib/positions'
+import { toNumber } from '@/lib/format'
 import { useBotStore } from '@/stores/bot'
 import { useSettingsStore } from '@/stores/settings'
 
@@ -73,14 +74,16 @@ const candles = computed<Candle[]>(() => {
     index('volume'),
   ]
   if ([o, h, l, c].some((position) => position === -1)) return []
-  return response.data.map((row) => ({
-    open: Number(row[o]),
-    high: Number(row[h]),
-    low: Number(row[l]),
-    close: Number(row[c]),
-    time: time === -1 ? null : (row[time] as string | number | null),
-    volume: volume === -1 ? null : Number(row[volume]),
-  }))
+  return response.data
+    .map((row) => ({
+      open: toNumber(row[o]) ?? NaN,
+      high: toNumber(row[h]) ?? NaN,
+      low: toNumber(row[l]) ?? NaN,
+      close: toNumber(row[c]) ?? NaN,
+      time: time === -1 ? null : (row[time] as string | number | null),
+      volume: volume === -1 ? null : toNumber(row[volume]),
+    }))
+    .filter((candle) => [candle.open, candle.high, candle.low, candle.close].every(Number.isFinite))
 })
 
 /**
@@ -200,6 +203,7 @@ watch(
     onCleanup(() => {
       cancelled = true
       window.clearTimeout(candleRetryTimer)
+      bot.clearCandleWarning()
     })
     const cached = bot.candleCache[candleKey(pair, currentTimeframe)]
     if (!cached || isCandleStale(pair, currentTimeframe)) {

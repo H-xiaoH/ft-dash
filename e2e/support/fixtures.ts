@@ -347,7 +347,6 @@ export const RESPONSES: Record<string, unknown> = {
   whitelist: { whitelist: ['OPEN/USDT', 'AAA/USDT', 'BBB/USDT'], length: 3 },
   blacklist: { blacklist: ['CCC/.*'], length: 1, errors: {} },
   locks: { lock_count: 0, locks: [] },
-  token: { access_token: 'test-token', refresh_token: 'test-refresh' },
 }
 
 function bodyFor(url: URL, method: string): unknown | undefined {
@@ -368,12 +367,11 @@ function bodyFor(url: URL, method: string): unknown | undefined {
     }
   }
   if (path.startsWith('trade/')) return RESPONSES.trade
-  if (path === 'token/login') return RESPONSES.token
   if (method !== 'GET') return { status: 'ok' }
   return RESPONSES[path]
 }
 
-/** Answers every API call from the fixtures and stubs the websocket handshake. */
+/** Answers every API call from the fixtures. */
 export async function mockApi(
   page: Page,
   options: {
@@ -548,11 +546,6 @@ export async function mockApi(
   const setRejectAuth = (reject: boolean) => {
     rejectAll = reject
   }
-
-  // The live stream is stubbed out: these tests cover the UI, not the socket.
-  await page.routeWebSocket(/message\/ws/, (socket) => {
-    socket.onMessage(() => {})
-  })
 
   return { calls, setRejectAuth }
 }

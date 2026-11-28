@@ -11,7 +11,6 @@ const bots: Bot[] = ['first', 'second', 'third'].map((id) => ({
   baseUrl: `https://${id}.example`,
   username: id,
   password: '',
-  wsToken: '',
   lastUsedAt: null,
 }))
 const setup = (onReorder?: (ids: string[]) => void) =>

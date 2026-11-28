@@ -400,7 +400,7 @@ for (const width of [390, 1280]) {
   })
 }
 
-test('force exit requires the exact pair and Escape only closes its confirmation', async ({
+test('force exit only requires dialog confirmation and Escape only closes its confirmation', async ({
   page,
 }) => {
   await enableWriteAccess(page)
@@ -425,17 +425,14 @@ test('force exit requires the exact pair and Escape only closes its confirmation
     expect(await confirmation.evaluate((el) => el.contains(document.activeElement))).toBe(true)
   }
 
-  const input = confirmation.locator('input')
-  const confirm = confirmation.getByRole('button', { name: '平仓' })
-  await input.fill('WRONG/USDT')
-  await expect(confirm).toBeDisabled()
+  await expect(confirmation.locator('input')).toHaveCount(0)
+  await expect(confirmation.getByRole('button', { name: '平仓' })).toBeEnabled()
 
   await page.keyboard.press('Escape')
   await expect(confirmation).toHaveCount(0)
   await expect(drawer).toBeVisible()
 
   await forceExit.click()
-  await confirmation.locator('input').fill('OPEN/USDT')
   await expect(confirmation.getByRole('button', { name: '平仓' })).toBeEnabled()
   await confirmation.getByRole('button', { name: '平仓' }).click()
   await expect(confirmation).toHaveCount(0)
@@ -443,6 +440,29 @@ test('force exit requires the exact pair and Escape only closes its confirmation
   await expect(
     page.locator('.v-snackbar--active .v-snackbar__wrapper', { hasText: '指令已发送' }),
   ).toBeVisible()
+})
+
+test('dashboard force exit only requires dialog confirmation', async ({ page }) => {
+  await enableWriteAccess(page)
+  await page.goto('/#/')
+  const forceExit = livePage(page).getByRole('button', { name: '平仓', exact: true })
+  const confirmation = page.locator('.v-dialog[role="dialog"]:not(.trade-dialog)')
+  const requests: unknown[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/forceexit')) requests.push(request.postDataJSON())
+  })
+
+  await forceExit.click()
+  await expect(confirmation).toBeVisible()
+  await expect(confirmation.locator('input')).toHaveCount(0)
+  await confirmation.getByRole('button', { name: '取消' }).click()
+  await expect(confirmation).toHaveCount(0)
+  expect(requests).toEqual([])
+
+  await forceExit.click()
+  await confirmation.getByRole('button', { name: '平仓', exact: true }).click()
+  await expect(confirmation).toHaveCount(0)
+  expect(requests).toEqual([{ tradeid: 99, ordertype: 'market' }])
 })
 
 test('back and forward around an open force-exit confirmation restores focus safely', async ({

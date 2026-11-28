@@ -21,7 +21,6 @@ import {
 } from '@/lib/bots'
 import { clampCount } from '@/lib/format'
 import { readJson, removeKey, safeSessionStorage, writeJson } from '@/lib/storage'
-import type { StreamAuthPreference } from '@/lib/stream'
 import type { TimezonePreference } from '@/lib/timezone'
 import { isZone } from '@/lib/timezone'
 
@@ -43,11 +42,7 @@ interface StoredSettings {
   generation?: string | null
   locale: LocalePreference | null
   timezone: TimezonePreference
-  websocket: boolean
-  streamAuth: StreamAuthPreference
-  wsToken: string
   allowControls: boolean
-  notifications: boolean
   remember: boolean
   controlsAcknowledged: boolean
   dashboardOpenLimit: number
@@ -87,11 +82,7 @@ const DEFAULT_SETTINGS: StoredSettings = {
    * the operator's browser is already on — their day, their hours.
    */
   timezone: 'browser',
-  websocket: true,
-  streamAuth: 'auto',
-  wsToken: '',
   allowControls: false,
-  notifications: false,
   /**
    * Off by default: the password then lives in sessionStorage and dies with the tab,
    * instead of sitting in localStorage until someone clears it.
@@ -104,14 +95,6 @@ const DEFAULT_SETTINGS: StoredSettings = {
   tradesPerPage: COUNT_SETTINGS.tradesPerPage.fallback,
   pairTablePerPage: COUNT_SETTINGS.pairTablePerPage.fallback,
   pollInterval: COUNT_SETTINGS.pollInterval.fallback,
-}
-
-export const STREAM_AUTH_OPTIONS: StreamAuthPreference[] = ['auto', 'ws_token']
-
-function resolveStreamAuth(value: unknown): StreamAuthPreference {
-  return STREAM_AUTH_OPTIONS.includes(value as StreamAuthPreference)
-    ? (value as StreamAuthPreference)
-    : DEFAULT_SETTINGS.streamAuth
 }
 
 /**
@@ -148,7 +131,7 @@ function clearRememberedBotCredentials() {
   const stored = readStoredBots()
   if (!stored) return
   const entries = parseBots(stored.bots)
-  if (entries.some((entry) => entry.password || entry.wsToken)) {
+  if (entries.some((entry) => entry.password)) {
     writeJson(BOTS_KEY, { generation: stored.generation, bots: serializeBots(entries, false) })
   }
 }
@@ -178,7 +161,6 @@ function migrateLegacyStorage(generation: string | null) {
     }
     if (currentSettings && readJson(SETTINGS_KEY, null) === null) {
       delete settings.remember
-      delete settings.wsToken
       writeJson(SETTINGS_KEY, { ...settings, generation: sessionGeneration })
       if (readJson(SETTINGS_KEY, null) === null) return
     }
@@ -200,21 +182,48 @@ function loadBots(
   const session = parseBots(readJson<unknown>(BOTS_SESSION_KEY, [], tabStorage))
   if (local?.generation !== generation) return session
   return parseBots(local.bots).map((bot) => {
-    const stored = rememberLocalSecrets ? bot : { ...bot, password: '', wsToken: '' }
+    const stored = rememberLocalSecrets ? bot : { ...bot, password: '' }
     const tabCopy = session.find(
       (entry) => entry.id === bot.id && sameConnectionIdentity(entry, bot),
     )
     return {
       ...stored,
       password: stored.password || tabCopy?.password || '',
-      wsToken: stored.wsToken || tabCopy?.wsToken || '',
     }
   })
+}
+
+/** Erase retired preferences and stream secrets without changing the credential retention policy. */
+function removeRetiredSettings(tabStorage: Storage | null) {
+  const stored = readJson<Record<string, unknown> | null>(SETTINGS_KEY, null)
+  if (
+    stored &&
+    typeof stored === 'object' &&
+    ['websocket', 'streamAuth', 'wsToken', 'notifications'].some((key) => key in stored)
+  ) {
+    delete stored.websocket
+    delete stored.streamAuth
+    delete stored.wsToken
+    delete stored.notifications
+    writeJson(SETTINGS_KEY, stored)
+  }
+  const hasTokens = (value: unknown) =>
+    Array.isArray(value) &&
+    value.some((entry) => entry && typeof entry === 'object' && 'wsToken' in entry)
+  const local = readStoredBots()
+  if (local && hasTokens(local.bots)) {
+    writeJson(BOTS_KEY, { generation: local.generation, bots: parseBots(local.bots) })
+  }
+  const session = readJson<unknown>(BOTS_SESSION_KEY, null, tabStorage)
+  if (hasTokens(session)) {
+    writeJson(BOTS_SESSION_KEY, parseBots(session), tabStorage)
+  }
 }
 
 export const useSettingsStore = defineStore('settings', () => {
   let storageGeneration = readJson<string | null>(DATA_GENERATION_KEY, null)
   migrateLegacyStorage(storageGeneration)
+  removeRetiredSettings(safeSessionStorage())
   const stored = readJson<Partial<StoredSettings>>(SETTINGS_KEY, {})
   const localDataRevision = ref(0)
 
@@ -340,15 +349,8 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     return settled
   }
-  const websocket = ref(persisted.websocket ?? DEFAULT_SETTINGS.websocket)
   const timezone = ref<TimezonePreference>(resolveTimezone(persisted.timezone))
-  const streamAuth = ref(resolveStreamAuth(persisted.streamAuth))
-  const wsToken = ref(
-    activeBot.value?.wsToken ??
-      (remember.value && typeof persisted.wsToken === 'string' ? persisted.wsToken : ''),
-  )
   const allowControls = ref(persisted.allowControls ?? DEFAULT_SETTINGS.allowControls)
-  const notifications = ref(persisted.notifications ?? DEFAULT_SETTINGS.notifications)
   const controlsAcknowledged = ref(
     persisted.controlsAcknowledged ?? DEFAULT_SETTINGS.controlsAcknowledged,
   )
@@ -383,17 +385,14 @@ export const useSettingsStore = defineStore('settings', () => {
       // The preference is what gets stored; the resolved language is derived from it.
       locale: localePreference.value,
       timezone: timezone.value,
-      websocket: websocket.value,
-      streamAuth: streamAuth.value,
       allowControls: allowControls.value,
-      notifications: notifications.value,
       controlsAcknowledged: controlsAcknowledged.value,
       dashboardOpenLimit: dashboardOpenLimit.value,
       dashboardClosedLimit: dashboardClosedLimit.value,
       tradesPerPage: tradesPerPage.value,
       pairTablePerPage: pairTablePerPage.value,
       pollInterval: pollIntervalSeconds.value,
-    } satisfies Omit<StoredSettings, 'remember' | 'wsToken'>)
+    } satisfies Omit<StoredSettings, 'remember'>)
   }
 
   function setRememberPolicy(enabled: boolean) {
@@ -456,11 +455,7 @@ export const useSettingsStore = defineStore('settings', () => {
     localePreference.value = DEFAULT_SETTINGS.locale ?? DEFAULT_LOCALE
     systemLocale.value = detectLocale()
     timezone.value = DEFAULT_SETTINGS.timezone
-    websocket.value = DEFAULT_SETTINGS.websocket
-    streamAuth.value = DEFAULT_SETTINGS.streamAuth
-    wsToken.value = DEFAULT_SETTINGS.wsToken
     allowControls.value = DEFAULT_SETTINGS.allowControls
-    notifications.value = DEFAULT_SETTINGS.notifications
     rememberEnabled.value = DEFAULT_SETTINGS.remember
     dashboardOpenLimit.value = DEFAULT_SETTINGS.dashboardOpenLimit
     dashboardClosedLimit.value = DEFAULT_SETTINGS.dashboardClosedLimit
@@ -524,7 +519,6 @@ export const useSettingsStore = defineStore('settings', () => {
     baseUrl.value = ''
     username.value = ''
     password.value = ''
-    wsToken.value = ''
     activeBotId.value = ''
     persistBots()
   }
@@ -534,7 +528,6 @@ export const useSettingsStore = defineStore('settings', () => {
     baseUrl.value = bot?.baseUrl ?? ''
     username.value = bot?.username ?? ''
     password.value = bot?.password ?? ''
-    wsToken.value = bot?.wsToken ?? ''
   }
 
   function addBot(input: BotInput): Bot {
@@ -546,7 +539,6 @@ export const useSettingsStore = defineStore('settings', () => {
       baseUrl,
       username,
       password: input.password,
-      wsToken: input.wsToken?.trim() ?? '',
       lastUsedAt: null,
     }
     bots.value = [...bots.value, bot]
@@ -572,7 +564,6 @@ export const useSettingsStore = defineStore('settings', () => {
       baseUrl,
       username,
       password: patch.password ?? (sameIdentity ? current.password : ''),
-      wsToken: patch.wsToken?.trim() ?? (sameIdentity ? current.wsToken : ''),
     }
     bots.value = bots.value.map((bot, i) => (i === index ? next : bot))
     if (id === activeBotId.value) applyBot(next)
@@ -619,11 +610,7 @@ export const useSettingsStore = defineStore('settings', () => {
     [
       localePreference,
       timezone,
-      websocket,
-      streamAuth,
-      wsToken,
       allowControls,
-      notifications,
       controlsAcknowledged,
       dashboardOpenLimit,
       dashboardClosedLimit,
@@ -647,11 +634,7 @@ export const useSettingsStore = defineStore('settings', () => {
     locale,
     localePreference,
     timezone,
-    websocket,
-    streamAuth,
-    wsToken,
     allowControls,
-    notifications,
     remember,
     controlsAcknowledged,
     dashboardOpenLimit,

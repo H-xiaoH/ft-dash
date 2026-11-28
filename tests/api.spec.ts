@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
-  absoluteBaseUrl,
   describeError,
   FreqtradeApiClient,
   FreqtradeApiClient as FreqtradeApi,
   normalizeBaseUrl,
-  websocketUrl,
 } from '@/data/freqtrade'
 
 const credentials = {
@@ -42,6 +40,28 @@ function tradeResponse(enter_tag?: unknown) {
   }
 }
 
+describe('blacklist business errors', () => {
+  it.each(['addBlacklist', 'deleteBlacklist'] as const)(
+    'rejects errors in a successful %s response',
+    async (method) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          jsonResponse({
+            blacklist: [],
+            errors: { '[': { error_msg: 'Invalid pattern' } },
+          }),
+        ),
+      )
+      const api = new FreqtradeApiClient(credentials)
+      await expect(api[method](['['])).rejects.toMatchObject({
+        kind: 'rejected',
+        endpoint: '/blacklist',
+      })
+    },
+  )
+})
+
 describe('normalizeBaseUrl', () => {
   it('adds the scheme and /api/v1 path', () => {
     expect(normalizeBaseUrl('bot.example.com')).toBe('https://bot.example.com/api/v1')
@@ -58,20 +78,6 @@ describe('normalizeBaseUrl', () => {
     )
     expect(normalizeBaseUrl('/ft-api')).toBe('/ft-api')
     expect(normalizeBaseUrl('   ')).toBe('')
-  })
-})
-
-describe('url helpers', () => {
-  it('resolves relative bases against the current origin', () => {
-    expect(absoluteBaseUrl('/ft-api')).toBe(`${window.location.origin}/ft-api`)
-    expect(absoluteBaseUrl('https://bot.example.com/api/v1')).toBe('https://bot.example.com/api/v1')
-  })
-
-  it('builds an encoded websocket url', () => {
-    expect(websocketUrl('https://bot.example.com/api/v1', 'a.b c')).toBe(
-      'wss://bot.example.com/api/v1/message/ws?token=a.b%20c',
-    )
-    expect(websocketUrl('http://host/api/v1', 'tok')).toBe('ws://host/api/v1/message/ws?token=tok')
   })
 })
 
@@ -103,6 +109,17 @@ describe('FreqtradeApi', () => {
     expect(init.credentials).toBe('omit')
   })
 
+  it('requests recent closed trades by close time rather than trade id', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      jsonResponse({ trades: [], trades_count: 0, offset: 0, total_trades: 0 }),
+    )
+    const api = new FreqtradeApi(credentials)
+    await api.trades({ limit: 300, order_by_id: false })
+    expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe(
+      'https://bot.example.com/api/v1/trades?limit=300&order_by_id=false',
+    )
+  })
+
   it('drops empty query values and repeats array values', async () => {
     const fetchMock = vi.mocked(fetch)
     fetchMock.mockResolvedValueOnce(jsonResponse({ blacklist: [] }))
@@ -114,35 +131,27 @@ describe('FreqtradeApi', () => {
     expect(url).toContain('pairs_to_delete=BTC%2F.*&pairs_to_delete=ETH%2F.*')
   })
 
-  it('uses a bearer token for REST calls after login', async () => {
+  it('uses an explicitly supplied bearer token for REST calls', async () => {
     const fetchMock = vi.mocked(fetch)
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse({ access_token: 'jwt-token', refresh_token: 'r' }))
-      .mockResolvedValueOnce(jsonResponse({ status: 'pong' }))
+    fetchMock.mockResolvedValueOnce(jsonResponse({ status: 'pong' }))
     const api = new FreqtradeApi(credentials)
-    await api.login()
+    api.transport.setBearerToken('jwt-token')
     await api.ping()
 
-    const [, loginInit] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(loginInit.body).toBeUndefined()
-    expect((loginInit.headers as Record<string, string>).Authorization).toBe(
-      `Basic ${btoa('apiuser:secret')}`,
-    )
-    const [, secondInit] = fetchMock.mock.calls[1] as [string, RequestInit]
+    const [, secondInit] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect((secondInit.headers as Record<string, string>).Authorization).toBe('Bearer jwt-token')
   })
 
   it('retries once with basic auth when the cached bearer is rejected', async () => {
     const fetchMock = vi.mocked(fetch)
     fetchMock
-      .mockResolvedValueOnce(jsonResponse({ access_token: 'stale-token' }))
       .mockResolvedValueOnce(jsonResponse({ detail: 'Could not validate credentials' }, 401))
       .mockResolvedValueOnce(jsonResponse({ status: 'pong' }))
     const api = new FreqtradeApi(credentials)
-    await api.login()
+    api.transport.setBearerToken('stale-token')
     await expect(api.ping()).resolves.toEqual({ status: 'pong' })
 
-    const [, retryInit] = fetchMock.mock.calls[2] as [string, RequestInit]
+    const [, retryInit] = fetchMock.mock.calls[1] as [string, RequestInit]
     expect((retryInit.headers as Record<string, string>).Authorization).toBe(
       `Basic ${btoa('apiuser:secret')}`,
     )
@@ -151,13 +160,12 @@ describe('FreqtradeApi', () => {
   it('does not retry forever when both bearer and basic are rejected', async () => {
     const fetchMock = vi.mocked(fetch)
     fetchMock
-      .mockResolvedValueOnce(jsonResponse({ access_token: 'stale-token' }))
       // A fresh Response per call: a body can only be read once.
       .mockImplementation(() => Promise.resolve(jsonResponse({ detail: 'Unauthorized' }, 401)))
     const api = new FreqtradeApi(credentials)
-    await api.login()
+    api.transport.setBearerToken('stale-token')
     await expect(api.ping()).rejects.toMatchObject({ kind: 'auth' })
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('maps 401 responses to an auth error', async () => {
