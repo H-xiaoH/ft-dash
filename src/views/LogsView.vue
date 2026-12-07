@@ -108,13 +108,13 @@ function levelColor(level: string): string {
       <VCardTitle tag="span" class="panel__title">{{ t('logs.title') }}</VCardTitle>
       <span class="panel__meta num">{{ t('logs.lines', { n: lines.length }) }}</span>
       <div class="panel__actions d-flex align-center ga-2 flex-wrap">
+        <SearchToggle v-model="search" :placeholder="t('logs.searchLogs')" />
         <FilterMenu
           v-model="minLevel"
           :options="levelOptions"
           :prefix="t('logs.level')"
           :label="t('logs.filterLevel')"
         />
-        <SearchToggle v-model="search" :placeholder="t('logs.searchLogs')" />
         <VSwitch v-model="follow">
           <template #label
             ><span class="d-flex flex-column"

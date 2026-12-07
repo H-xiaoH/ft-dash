@@ -236,8 +236,8 @@ function durationFromSeconds(seconds: number | null | undefined) {
       <VCardItem class="panel__head">
         <VCardTitle tag="span" class="panel__title">{{ t('stats.pairs') }}</VCardTitle>
         <div class="panel__actions d-flex align-center ga-2">
-          <SortMenu v-model="sortField" v-model:direction="sortDir" :options="sortOptions" />
           <SearchToggle v-model="search" :placeholder="t('market.searchPairs')" />
+          <SortMenu v-model="sortField" v-model:direction="sortDir" :options="sortOptions" />
         </div>
       </VCardItem>
       <VCardText class="panel__body panel__body--flush">

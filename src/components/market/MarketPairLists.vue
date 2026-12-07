@@ -77,6 +77,7 @@ const lockRows = computed(() =>
         </VBtn>
       </VBtnToggle>
       <div class="panel__actions d-flex align-center ga-2 flex-wrap">
+        <SearchToggle v-model="search" :placeholder="t('market.searchPairs')" />
         <VSwitch v-if="tab === 'whitelist'" v-model="positionsOnly">
           <template #label
             ><span class="d-flex flex-column"
@@ -84,7 +85,6 @@ const lockRows = computed(() =>
             ></template
           >
         </VSwitch>
-        <SearchToggle v-model="search" :placeholder="t('market.searchPairs')" />
       </div>
     </VCardItem>
 

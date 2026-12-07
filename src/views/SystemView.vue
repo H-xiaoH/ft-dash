@@ -125,25 +125,6 @@ async function runSimple(action: () => Promise<unknown>, label: string) {
     </VRow>
 
     <VRow density="compact" class="grid-2">
-      <!-- Moved here from the overview; uptime itself is already in the tiles above. -->
-      <VCol cols="12" md="6"
-        ><VCard tag="section" class="panel">
-          <VCardItem class="panel__head">
-            <VCardTitle tag="span" class="panel__title">{{ t('system.health') }}</VCardTitle>
-          </VCardItem>
-          <VCardText class="panel__body">
-            <dl class="dl">
-              <dt>{{ t('system.botStartup') }}</dt>
-              <dd>{{ format.dateTime(bot.health?.bot_startup ?? null) }}</dd>
-              <dt>{{ t('system.lastProcess') }}</dt>
-              <dd>{{ format.dateTime(bot.health?.last_process ?? null) }}</dd>
-              <dt>{{ t('system.uptime') }}</dt>
-              <dd>{{ format.duration(uptime) }}</dd>
-            </dl>
-          </VCardText>
-        </VCard></VCol
-      >
-
       <VCol cols="12" md="6"
         ><VCard tag="section" class="panel">
           <VCardItem class="panel__head">
@@ -193,6 +174,25 @@ async function runSimple(action: () => Promise<unknown>, label: string) {
               <dd>{{ config?.force_entry_enable ? t('common.on') : t('common.off') }}</dd>
               <dt>{{ t('system.positionAdjustment') }}</dt>
               <dd>{{ config?.position_adjustment_enable ? t('common.on') : t('common.off') }}</dd>
+            </dl>
+          </VCardText>
+        </VCard></VCol
+      >
+
+      <!-- Moved here from the overview; uptime itself is already in the tiles above. -->
+      <VCol cols="12" md="6"
+        ><VCard tag="section" class="panel">
+          <VCardItem class="panel__head">
+            <VCardTitle tag="span" class="panel__title">{{ t('system.health') }}</VCardTitle>
+          </VCardItem>
+          <VCardText class="panel__body">
+            <dl class="dl">
+              <dt>{{ t('system.botStartup') }}</dt>
+              <dd>{{ format.dateTime(bot.health?.bot_startup ?? null) }}</dd>
+              <dt>{{ t('system.lastProcess') }}</dt>
+              <dd>{{ format.dateTime(bot.health?.last_process ?? null) }}</dd>
+              <dt>{{ t('system.uptime') }}</dt>
+              <dd>{{ format.duration(uptime) }}</dd>
             </dl>
           </VCardText>
         </VCard></VCol

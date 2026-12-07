@@ -27,6 +27,8 @@
 
 ## specs
 
+- [toolbar-order](specs/toolbar-order.md) — 搜索按钮统一在操作区最左，系统页配置摘要移到运行状态之前
+
 - [remove-notifications](specs/remove-notifications.md) — 移除系统通知、权限申请与通知专用后台探测，保留页面内提示
 
 - [polling-reliability](specs/polling-reliability.md) — 移除 WebSocket 推送，补齐心跳通知权限、黑名单业务错误和旧数据警告
